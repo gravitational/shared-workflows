@@ -179,7 +179,7 @@ func (c *Client) fetch(ctx context.Context, result *Result) error {
 
 	// Athena repeats the column names as the first row of the first page because it paginates
 	// the result file, which is a CSV file in s3. This is not explicitly called out in the docs.
-	// Furthermore the column information is already carried in a seperate struct so we simply discard it.
+	// Furthermore the column information is already carried in a separate struct so we simply discard it.
 	var headerDropped bool
 
 	for pager.HasMorePages() {

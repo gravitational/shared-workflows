@@ -65,9 +65,9 @@ var (
 const org = "gravitational"
 
 type generator struct {
-	repo            string
-	gh              *github.Client
-	tmpl            *template.Template
+	repo string
+	gh   *github.Client
+	tmpl *template.Template
 }
 
 // generate fetches the given PRs and renders a changelog from them.
