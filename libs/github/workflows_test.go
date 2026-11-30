@@ -86,3 +86,32 @@ func TestWorkflowDispatch(t *testing.T) {
 		})
 	}
 }
+
+func TestGetWorkflowRunInfo(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /repos/gravitational/core/actions/runs/30433642", func(w http.ResponseWriter, r *http.Request) {
+		respondWithJSONTestdata(w, "get-workflow-run.json")
+	})
+	client, closer := newFakeClient(mux)
+	t.Cleanup(closer)
+
+	got, err := client.GetWorkflowRunInfo(t.Context(), "gravitational", "core", 30433642)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	want := WorkflowRunInfo{
+		WorkflowID:      30433642,
+		Name:            "Build",
+		HTMLURL:         "https://github.com/gravitational/core/actions/runs/30433642",
+		Requester:       "example-release[bot]",
+		Organization:    "gravitational",
+		Repository:      "core",
+		Status:          "waiting",
+		TriggeringActor: "octocat",
+		Event:           "workflow_dispatch",
+		Path:            ".github/workflows/build.yaml",
+	}
+	if got != want {
+		t.Errorf("GetWorkflowRunInfo() = %+v, want %+v", got, want)
+	}
+}
