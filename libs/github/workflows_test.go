@@ -1,7 +1,9 @@
 package github
 
 import (
+	"fmt"
 	"net/http"
+	"slices"
 	"testing"
 )
 
@@ -84,5 +86,39 @@ func TestWorkflowDispatch(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestListWaitingWorkflowRunsPaginates(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /repos/gravitational/core/actions/runs", func(w http.ResponseWriter, r *http.Request) {
+		if got := r.URL.Query().Get("status"); got != "waiting" {
+			t.Errorf("status = %q, want waiting", got)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Query().Get("page") == "2" {
+			fmt.Fprint(w, `{"total_count": 2, "workflow_runs": [{"id": 2}]}`)
+			return
+		}
+		next := *r.URL
+		q := next.Query()
+		q.Set("page", "2")
+		next.RawQuery = q.Encode()
+		w.Header().Set("Link", fmt.Sprintf(`<http://%s%s>; rel="next"`, r.Host, next.RequestURI()))
+		fmt.Fprint(w, `{"total_count": 2, "workflow_runs": [{"id": 1}]}`)
+	})
+	client, closer := newFakeClient(mux)
+	t.Cleanup(closer)
+
+	runs, err := client.ListWaitingWorkflowRuns(t.Context(), "gravitational", "core")
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	var ids []int64
+	for _, run := range runs {
+		ids = append(ids, run.WorkflowID)
+	}
+	if !slices.Equal(ids, []int64{1, 2}) {
+		t.Errorf("run IDs = %v, want [1 2]", ids)
 	}
 }

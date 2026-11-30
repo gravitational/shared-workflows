@@ -61,19 +61,20 @@ func (c *Client) GetWorkflowRunInfo(ctx context.Context, org, repo string, runID
 
 // ListWaitingWorkflowRuns lists all workflow runs in a repository that are currently waiting for approval.
 // For example, this can be used to list all workflow runs that are waiting for a deployment review.
+// It returns every page of results.
 func (c *Client) ListWaitingWorkflowRuns(ctx context.Context, org, repo string) ([]WorkflowRunInfo, error) {
-	data, _, err := c.client.Actions.ListRepositoryWorkflowRuns(ctx, org, repo, &go_github.ListWorkflowRunsOptions{
-		Status: "waiting",
-	})
-	if err != nil {
-		return nil, fmt.Errorf("listing waiting workflow runs: %w", err)
+	opts := &go_github.ListWorkflowRunsOptions{
+		Status:      "waiting",
+		ListOptions: go_github.ListOptions{PerPage: 100},
 	}
 
 	allRuns := []WorkflowRunInfo{}
-	for _, run := range data.WorkflowRuns {
+	for run, err := range c.client.Actions.ListRepositoryWorkflowRunsIter(ctx, org, repo, opts) {
+		if err != nil {
+			return nil, fmt.Errorf("listing waiting workflow runs: %w", err)
+		}
 		allRuns = append(allRuns, workflowRunInfoFromObj(run))
 	}
-
 	return allRuns, nil
 }
 
