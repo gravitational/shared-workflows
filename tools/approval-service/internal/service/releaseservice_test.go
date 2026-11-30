@@ -262,6 +262,7 @@ func (f *fakeTeleportClient) CreateAccessRequestV2(ctx context.Context, req type
 type fakeGitHubClient struct {
 	approvedState map[string]bool // to track if a workflow run is approved
 	workflowIDs   []int64
+	runs          map[int64]github.WorkflowRunInfo // returned by GetWorkflowRunInfo
 }
 
 func newFakeGitHubClient(workflowIDs ...int64) *fakeGitHubClient {
@@ -272,8 +273,7 @@ func newFakeGitHubClient(workflowIDs ...int64) *fakeGitHubClient {
 }
 
 func (f *fakeGitHubClient) GetWorkflowRunInfo(ctx context.Context, org, repo string, runID int64) (github.WorkflowRunInfo, error) {
-
-	return github.WorkflowRunInfo{}, nil
+	return f.runs[runID], nil
 }
 func (f *fakeGitHubClient) ReviewDeploymentProtectionRule(ctx context.Context, org, repo string, info github.ReviewDeploymentProtectionRuleInfo) error {
 	f.approvedState[fmt.Sprintf("%s/%s/%d", org, repo, info.RunID)] = info.State == github.PendingDeploymentApprovalStateApproved

@@ -43,6 +43,17 @@ type ApprovalService struct {
 	// EventCacheTTL defines how long events are kept in the local event cache before being evicted.
 	// This is used to avoid duplicate processing while ensuring stale data is eventually cleared.
 	EventCacheTTL int `yaml:"event_cache_ttl,omitempty"`
+	// Temporal, if set, approves Temporal release runs without access requests.
+	Temporal *Temporal `yaml:"temporal,omitempty"`
+}
+
+// Temporal configures approving Temporal release runs.
+type Temporal struct {
+	// Dispatcher is the release worker's GitHub App login, such as
+	// "example-release[bot]".
+	Dispatcher string `yaml:"dispatcher"`
+	// WorkflowFiles are the workflow file names the release worker dispatches.
+	WorkflowFiles []string `yaml:"workflow_files"`
 }
 
 type EventSources struct {
@@ -116,7 +127,29 @@ func (r *Root) Validate() error {
 }
 
 func (c *ApprovalService) Validate() error {
-	return c.Teleport.Validate()
+	if err := c.Teleport.Validate(); err != nil {
+		return err
+	}
+	if c.Temporal != nil {
+		if err := c.Temporal.Validate(); err != nil {
+			return fmt.Errorf("temporal: %w", err)
+		}
+	}
+	return nil
+}
+
+func (c *Temporal) Validate() error {
+	missing := []string{}
+	if c.Dispatcher == "" {
+		missing = append(missing, "dispatcher")
+	}
+	if len(c.WorkflowFiles) == 0 {
+		missing = append(missing, "workflow_files")
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("missing required fields: %s", strings.Join(missing, ", "))
+	}
+	return nil
 }
 
 func (c *EventSources) Validate() error {

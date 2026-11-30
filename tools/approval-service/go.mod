@@ -7,7 +7,7 @@ require (
 	github.com/goccy/go-yaml v1.18.0
 	github.com/google/go-github/v84 v84.0.0
 	github.com/google/uuid v1.6.0
-	github.com/gravitational/shared-workflows/libs v0.1.9
+	github.com/gravitational/shared-workflows/libs v0.1.10
 	github.com/gravitational/teleport/api v0.0.0-20260813024307-37c3a8a456ec
 	github.com/stretchr/testify v1.11.1
 	golang.org/x/sync v0.22.0

@@ -58,6 +58,8 @@ type ReleaseService struct {
 
 	reconcileInterval time.Duration
 
+	temporal *config.Temporal // nil unless Temporal release runs are approved directly
+
 	log *slog.Logger
 }
 
@@ -88,6 +90,7 @@ func NewReleaseService(cfg config.Root, teleClient teleClient, ghClient ghClient
 		teleportUser:      cfg.ApprovalService.Teleport.User,
 		ttlEventCache:     NewTTLEventCache(time.Duration(cfg.ApprovalService.EventCacheTTL) * time.Second),
 		reconcileInterval: cmp.Or(cfg.ApprovalService.ReconcileInterval, time.Minute),
+		temporal:          cfg.ApprovalService.Temporal,
 		log:               slog.Default(),
 		// Channels for asynchronous processing of events.
 		// Setting buffer size to 1 to allow for non-blocking sends but still allow for some backpressure.
@@ -104,6 +107,9 @@ func NewReleaseService(cfg config.Root, teleClient teleClient, ghClient ghClient
 		}
 	}
 
+	if d.temporal != nil {
+		d.log.Info("Approving Temporal release runs", "dispatcher", d.temporal.Dispatcher)
+	}
 	return d, nil
 }
 
@@ -148,6 +154,10 @@ func (w *ReleaseService) onDeploymentReviewEventReceived(ctx context.Context, e 
 	}
 
 	w.log.Info("Processing deployment review event", "event", e)
+	if w.handleTemporalRun(ctx, e) {
+		return
+	}
+
 	existingRequest, err := w.findExistingAccessRequest(ctx, e)
 	if err != nil {
 		w.log.Error("Attempting to find existing access request", "error", err)

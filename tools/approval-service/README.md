@@ -131,3 +131,16 @@ sequenceDiagram
         deactivate Reconciler
     end
 ```
+
+### Temporal releases
+
+Teleport's Temporal release system dispatches each job of a release as its own run, after one approval of the whole release. With `approval_service.temporal` set, the service approves those runs directly, without an access request, if the release worker's GitHub App both started the run and started its current attempt:
+
+```yaml
+approval_service:
+  temporal:
+    dispatcher: example-release[bot] # the release worker's GitHub App
+    workflow_files: [build.yaml, publish.yaml] # files that App dispatches
+```
+
+A run of any other workflow file, or one a person dispatched or re-ran, still gets an access request as before. A human can't act as `dispatcher`, since its GitHub App credentials are held only by the release worker.
