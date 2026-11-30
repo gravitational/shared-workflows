@@ -1,0 +1,15 @@
+{
+  "id": 30433642,
+  "name": "Build",
+  "head_branch": "v1.2.3",
+  "head_sha": "acb5820ced9479c074f688cc328bf03f341a511d",
+  "path": ".github/workflows/build.yaml",
+  "run_attempt": 2,
+  "event": "workflow_dispatch",
+  "status": "waiting",
+  "conclusion": null,
+  "html_url": "https://github.com/gravitational/core/actions/runs/30433642",
+  "actor": {"login": "example-release[bot]"},
+  "triggering_actor": {"login": "octocat"},
+  "repository": {"name": "core", "owner": {"login": "gravitational"}}
+}

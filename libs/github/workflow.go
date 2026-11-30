@@ -47,6 +47,13 @@ type WorkflowRunInfo struct {
 	// Conclusion is the conclusion of the workflow run (only set when status is "completed").
 	// GitHub's Workflow API uses check run conclusions for workflow runs.
 	Conclusion CheckConclusion
+	// TriggeringActor is the GitHub username of the user who started the current attempt.
+	// It differs from Requester when someone else re-runs the workflow run.
+	TriggeringActor string
+	// Event is the event that triggered the workflow run, such as "workflow_dispatch".
+	Event string
+	// Path is the path of the workflow file in the repository, such as ".github/workflows/build.yaml".
+	Path string
 }
 
 // GetWorkflowRunInfo retrieves information about a specific workflow run by its ID.
@@ -154,6 +161,10 @@ func workflowRunInfoFromObj(githubObj *go_github.WorkflowRun) WorkflowRunInfo {
 		Repository:   githubObj.GetRepository().GetName(),
 		Status:       CheckStatus(githubObj.GetStatus()),
 		Conclusion:   CheckConclusion(githubObj.GetConclusion()),
+
+		TriggeringActor: githubObj.GetTriggeringActor().GetLogin(),
+		Event:           githubObj.GetEvent(),
+		Path:            githubObj.GetPath(),
 	}
 }
 
