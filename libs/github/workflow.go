@@ -37,8 +37,7 @@ type WorkflowRunInfo struct {
 	// Requester is the GitHub username of the user who triggered the workflow run.
 	// This can be useful for auditing or tracking purposes.
 	Requester string
-	// TriggeringActor is the GitHub username of the user who triggered this attempt of the workflow run.
-	// This is the same as Requester for the initial attempt, but differs when someone else re-runs the workflow run.
+	// TriggeringActor is the GitHub username that triggered the latest attempt. It differs from Requester on re-runs.
 	TriggeringActor string
 	// Organization is the GitHub organization that owns the repository.
 	Organization string

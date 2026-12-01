@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"testing"
 	"time"
 
@@ -26,7 +27,7 @@ const (
 )
 
 func TestReleaseService(t *testing.T) {
-	initService := func(teleClient *fakeTeleportClient, ghClient *fakeGitHubClient) *ReleaseService {
+	initService := func(teleClient *fakeTeleportClient, ghClient *fakeGitHubClient, autoApproveActors ...string) *ReleaseService {
 		svc, err := NewReleaseService(
 			config.Root{
 				ApprovalService: config.ApprovalService{
@@ -44,6 +45,7 @@ func TestReleaseService(t *testing.T) {
 								TeleportRole: "gha-env-build-staging",
 							},
 						},
+						AutoApproveActors: autoApproveActors,
 					},
 				},
 			},
@@ -226,6 +228,84 @@ func TestReleaseService(t *testing.T) {
 			})
 		}
 	})
+
+	t.Run("Auto-approve trusted actors", func(t *testing.T) {
+		const (
+			trustedBot = "trusted-bot[bot]"
+			human      = "some-human"
+			workflowID = int64(13579)
+		)
+
+		tt := []struct {
+			name              string
+			autoApproveActors []string
+			requester         string
+			triggeringActor   string
+			wantAutoApproved  bool
+		}{
+			{
+				name:              "run started and triggered by trusted actor",
+				autoApproveActors: []string{trustedBot},
+				requester:         trustedBot,
+				triggeringActor:   trustedBot,
+				wantAutoApproved:  true,
+			},
+			{
+				name:              "trusted run re-run by human",
+				autoApproveActors: []string{trustedBot},
+				requester:         trustedBot,
+				triggeringActor:   human,
+				wantAutoApproved:  false,
+			},
+			{
+				name:              "run started by human",
+				autoApproveActors: []string{trustedBot},
+				requester:         human,
+				triggeringActor:   human,
+				wantAutoApproved:  false,
+			},
+			{
+				name:              "no auto-approve actors configured",
+				autoApproveActors: nil,
+				requester:         trustedBot,
+				triggeringActor:   trustedBot,
+				wantAutoApproved:  false,
+			},
+		}
+
+		for _, tc := range tt {
+			t.Run(tc.name, func(t *testing.T) {
+				ctx := t.Context()
+				teleClient := newFakeTeleportClient(nil)
+				ghClient := newFakeGitHubClient()
+				ghClient.requester = tc.requester
+				ghClient.triggeringActor = tc.triggeringActor
+
+				svc := initService(teleClient, ghClient, tc.autoApproveActors...)
+
+				svc.onDeploymentReviewEventReceived(ctx, githubevents.DeploymentReviewEvent{
+					WorkflowID:   workflowID,
+					Environment:  "build-staging",
+					Requester:    tc.requester,
+					Organization: "test-org",
+					Repository:   "test-repo",
+				})
+
+				reqs, err := teleClient.GetAccessRequests(ctx, types.AccessRequestFilter{})
+				require.NoError(t, err)
+
+				approved, err := ghClient.isRunApproved("test-org", "test-repo", workflowID)
+				if tc.wantAutoApproved {
+					require.NoError(t, err, "Expected the workflow run to be reviewed")
+					assert.True(t, approved, "Expected the workflow run to be approved")
+					assert.Empty(t, reqs, "Expected no Access Request for an auto-approved run")
+				} else {
+					assert.Error(t, err, "Expected the workflow run not to be reviewed")
+					assert.Len(t, reqs, 1, "Expected an Access Request to be created")
+				}
+			})
+		}
+	})
 }
 
 // fakeTeleportClient is a stub implementation of the Teleport client for testing purposes.
@@ -260,8 +340,12 @@ func (f *fakeTeleportClient) CreateAccessRequestV2(ctx context.Context, req type
 }
 
 type fakeGitHubClient struct {
+	mu            sync.Mutex
 	approvedState map[string]bool // to track if a workflow run is approved
 	workflowIDs   []int64
+
+	requester       string
+	triggeringActor string
 }
 
 func newFakeGitHubClient(workflowIDs ...int64) *fakeGitHubClient {
@@ -272,16 +356,25 @@ func newFakeGitHubClient(workflowIDs ...int64) *fakeGitHubClient {
 }
 
 func (f *fakeGitHubClient) GetWorkflowRunInfo(ctx context.Context, org, repo string, runID int64) (github.WorkflowRunInfo, error) {
-
-	return github.WorkflowRunInfo{}, nil
+	return github.WorkflowRunInfo{
+		WorkflowID:      runID,
+		Organization:    org,
+		Repository:      repo,
+		Requester:       f.requester,
+		TriggeringActor: f.triggeringActor,
+	}, nil
 }
 func (f *fakeGitHubClient) ReviewDeploymentProtectionRule(ctx context.Context, org, repo string, info github.ReviewDeploymentProtectionRuleInfo) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.approvedState[fmt.Sprintf("%s/%s/%d", org, repo, info.RunID)] = info.State == github.PendingDeploymentApprovalStateApproved
 	return nil
 }
 
 // helpful for testing purposes to check if a workflow run is approved or not
 func (f *fakeGitHubClient) isRunApproved(org, repo string, runID int64) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	val, ok := f.approvedState[fmt.Sprintf("%s/%s/%d", org, repo, runID)]
 	if !ok {
 		return false, fmt.Errorf("workflow run %d not found for org %s and repo %s", runID, org, repo)

@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"text/template"
 
@@ -45,6 +46,8 @@ type gitHubWorkflowApprover struct {
 	// When a workflow run requests "build-staging" environment, we will create an Access Request for the "gha-env-build-staging" role.
 	envToRole map[string]string
 	log       *slog.Logger
+
+	autoApproveActors []string
 }
 
 // ghClient is an interface that abstracts the GitHub client to allow for testing.
@@ -60,11 +63,12 @@ type ghClient interface {
 // in a given GitHub organization and repository.
 func newGitHubWorkflowApprover(ctx context.Context, cfg config.GitHubSource, client ghClient, log *slog.Logger) (*gitHubWorkflowApprover, error) {
 	h := &gitHubWorkflowApprover{
-		log:       log,
-		org:       cfg.Org,
-		repo:      cfg.Repo,
-		envToRole: make(map[string]string),
-		ghClient:  client,
+		log:               log,
+		org:               cfg.Org,
+		repo:              cfg.Repo,
+		envToRole:         make(map[string]string),
+		autoApproveActors: cfg.AutoApproveActors,
+		ghClient:          client,
 	}
 
 	for _, env := range cfg.Environments {
@@ -99,12 +103,40 @@ func (h *gitHubWorkflowApprover) handleDecisionForAccessRequestReviewed(ctx cont
 	comment := fmt.Sprintf("Access Request %q was %s by %s. This decision was made by the approval service based on Access Request state.",
 		req.GetName(), decision, strings.Join(authors, ", "))
 
-	// review the deployment protection rule with the decision and comment
+	return h.reviewDeployment(ctx, info.WorkflowRunID, info.Env, decision, comment)
+}
+
+// autoApproveIfTrusted approves the run without an Access Request if both its actor and triggering actor
+// are auto-approve actors, and reports whether it did. Re-runs keep the actor, hence the triggering actor check.
+func (h *gitHubWorkflowApprover) autoApproveIfTrusted(ctx context.Context, runID int64, env string) (bool, error) {
+	if len(h.autoApproveActors) == 0 {
+		return false, nil
+	}
+
+	runInfo, err := h.ghClient.GetWorkflowRunInfo(ctx, h.org, h.repo, runID)
+	if err != nil {
+		return false, fmt.Errorf("getting workflow run info: %w", err)
+	}
+
+	if !slices.Contains(h.autoApproveActors, runInfo.Requester) || !slices.Contains(h.autoApproveActors, runInfo.TriggeringActor) {
+		return false, nil
+	}
+
+	h.log.Info("Auto-approving workflow run from trusted actor", "workflow_run", runInfo, "env", env)
+	comment := fmt.Sprintf("Auto-approved by the approval service: workflow run triggered by trusted actor %q.", runInfo.TriggeringActor)
+	if err := h.reviewDeployment(ctx, runID, env, github.PendingDeploymentApprovalStateApproved, comment); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// reviewDeployment approves or rejects the run's pending deployments for env. No pending deployments is not an error.
+func (h *gitHubWorkflowApprover) reviewDeployment(ctx context.Context, runID int64, env string, decision github.PendingDeploymentApprovalState, comment string) error {
 	err := h.ghClient.ReviewDeploymentProtectionRule(ctx, h.org, h.repo,
 		github.ReviewDeploymentProtectionRuleInfo{
-			RunID:           info.WorkflowRunID,
+			RunID:           runID,
 			State:           decision,
-			EnvironmentName: info.Env,
+			EnvironmentName: env,
 			Comment:         comment,
 		},
 	)
@@ -117,7 +149,7 @@ func (h *gitHubWorkflowApprover) handleDecisionForAccessRequestReviewed(ctx cont
 		// - The workflow run has been approved or rejected outside of the approval service (e.g. manually by a user).
 		// - The workflow run has stopped executing due to cancellation, failure, or completion.
 		h.log.Warn("No pending deployments found for workflow run",
-			"org", h.org, "repo", h.repo, "env", info.Env, "workflow_run_id", info.WorkflowRunID, "decision", decision)
+			"org", h.org, "repo", h.repo, "env", env, "workflow_run_id", runID, "decision", decision)
 		return nil
 	}
 
@@ -125,7 +157,7 @@ func (h *gitHubWorkflowApprover) handleDecisionForAccessRequestReviewed(ctx cont
 		return fmt.Errorf("reviewing deployment protection rule: %w", err)
 	}
 
-	h.log.Info("Handled decision for access request reviewed", "org", h.org, "repo", h.repo, "env", info.Env, "workflow_run_id", info.WorkflowRunID, "decision", decision)
+	h.log.Info("Reviewed deployment protection rule", "org", h.org, "repo", h.repo, "env", env, "workflow_run_id", runID, "decision", decision)
 	return nil
 }
 

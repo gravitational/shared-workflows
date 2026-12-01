@@ -33,12 +33,14 @@ import (
 func TestSource(t *testing.T) {
 	tests := []struct {
 		name     string
-		proc     GitHubEventProcessor
+		proc     *fakeGitHubEventProcessor
 		testFile string
 		// eventType is to set the X-GitHub-Event header
 		eventType string
 		// a non 200 response is considered an error
 		expectErr bool
+		// expectProcessed guards against events silently falling through as unhandled.
+		expectProcessed int
 	}{
 		{
 			name: "Valid Deployment Review Event",
@@ -52,8 +54,9 @@ func TestSource(t *testing.T) {
 					return nil
 				},
 			},
-			testFile:  "testdata/deployment_review_event.json",
-			eventType: "deployment_review",
+			testFile:        "testdata/deployment_review_event.json",
+			eventType:       "deployment_protection_rule",
+			expectProcessed: 1,
 		},
 		{
 			name: "Valid Workflow Dispatch Event",
@@ -100,6 +103,7 @@ func TestSource(t *testing.T) {
 			} else {
 				assert.Equal(t, http.StatusOK, resp.StatusCode)
 			}
+			assert.Equal(t, tt.expectProcessed, tt.proc.calls, "unexpected number of processor calls")
 		})
 	}
 }
@@ -115,13 +119,17 @@ func withoutValidation() SourceOpt {
 type fakeGitHubEventProcessor struct {
 	HandleDeploymentReviewEventReceivedFunc func(ctx context.Context, event DeploymentReviewEvent) error
 	HandleWorkflowDispatchEventReceivedFunc func(ctx context.Context, event WorkflowDispatchEvent) error
+
+	calls int
 }
 
 func (f *fakeGitHubEventProcessor) HandleDeploymentReviewEventReceived(ctx context.Context, event DeploymentReviewEvent) error {
+	f.calls++
 	return f.HandleDeploymentReviewEventReceivedFunc(ctx, event)
 }
 
 func (f *fakeGitHubEventProcessor) HandleWorkflowDispatchEventReceived(ctx context.Context, event WorkflowDispatchEvent) error {
+	f.calls++
 	return f.HandleWorkflowDispatchEventReceivedFunc(ctx, event)
 }
 
@@ -149,7 +157,7 @@ func FuzzHeaders(f *testing.F) {
 	)
 	require.NoError(f, err)
 
-	f.Add("sha256=fakehash", "application/json", "deployment_review")
+	f.Add("sha256=fakehash", "application/json", "deployment_protection_rule")
 	f.Fuzz(func(t *testing.T, hash, contentType, eventType string) {
 		buff := bytes.NewBuffer(event)
 		req := httptest.NewRequest("POST", "/webhook", buff)
@@ -190,7 +198,7 @@ func FuzzDeploymentReview(f *testing.F) {
 		buff := bytes.NewBuffer(data)
 		req := httptest.NewRequest("POST", "/webhook", buff)
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("X-GitHub-Event", "deployment_review")
+		req.Header.Set("X-GitHub-Event", "deployment_protection_rule")
 		w := httptest.NewRecorder()
 
 		src.Handler().ServeHTTP(w, req)

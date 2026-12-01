@@ -90,7 +90,6 @@ func TestWorkflowDispatch(t *testing.T) {
 }
 
 func TestWorkflowRunInfoFromObj(t *testing.T) {
-	// A re-run keeps the original actor but records who re-ran it as the triggering actor.
 	run := &go_github.WorkflowRun{
 		ID:              go_github.Ptr(int64(12345)),
 		Name:            go_github.Ptr("Release"),

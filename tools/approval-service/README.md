@@ -33,6 +33,25 @@ This can be done by navigating to `Settings > Environments > <Environment to con
 
 A checkbox will be present with the name of the App. Ensure this is checked and click on the `Save Protection Rules` button.
 
+### Auto-approval
+
+Workflow runs dispatched by a trusted automation that performs its own approval
+(for example, a release orchestrator) can skip the Access Request process.
+List the GitHub logins of those automations, such as a GitHub App's `<app-slug>[bot]`
+login, under `auto_approve_actors`:
+
+```yaml
+event_sources:
+  github:
+    auto_approve_actors:
+      - <app-slug>[bot]
+```
+
+A run is approved directly only if both its actor (who started the run) and its
+triggering actor (who started the current attempt) are listed. A re-run by anyone
+else still requires an Access Request. When the list is empty, every run goes
+through the Access Request process.
+
 ## Provisioning
 
 This should be done after prerequisites are completed.

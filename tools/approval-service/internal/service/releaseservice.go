@@ -148,6 +148,16 @@ func (w *ReleaseService) onDeploymentReviewEventReceived(ctx context.Context, e 
 	}
 
 	w.log.Info("Processing deployment review event", "event", e)
+
+	autoApproved, err := w.ghApprover.autoApproveIfTrusted(ctx, e.WorkflowID, e.Environment)
+	if err != nil {
+		w.log.Error("Attempting to auto-approve deployment review event", "event", e, "error", err)
+		return
+	}
+	if autoApproved {
+		return
+	}
+
 	existingRequest, err := w.findExistingAccessRequest(ctx, e)
 	if err != nil {
 		w.log.Error("Attempting to find existing access request", "error", err)
