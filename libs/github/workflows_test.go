@@ -3,6 +3,8 @@ package github
 import (
 	"net/http"
 	"testing"
+
+	go_github "github.com/google/go-github/v84/github"
 )
 
 func TestWorkflowDispatch(t *testing.T) {
@@ -84,5 +86,37 @@ func TestWorkflowDispatch(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestWorkflowRunInfoFromObj(t *testing.T) {
+	// A re-run keeps the original actor but records who re-ran it as the triggering actor.
+	run := &go_github.WorkflowRun{
+		ID:              go_github.Ptr(int64(12345)),
+		Name:            go_github.Ptr("Release"),
+		HTMLURL:         go_github.Ptr("https://github.com/gravitational/example-repo/actions/runs/12345"),
+		Actor:           &go_github.User{Login: go_github.Ptr("release-bot[bot]")},
+		TriggeringActor: &go_github.User{Login: go_github.Ptr("some-human")},
+		Repository: &go_github.Repository{
+			Name:  go_github.Ptr("example-repo"),
+			Owner: &go_github.User{Login: go_github.Ptr("gravitational")},
+		},
+		Status: go_github.Ptr("waiting"),
+	}
+
+	got := workflowRunInfoFromObj(run)
+
+	want := WorkflowRunInfo{
+		WorkflowID:      12345,
+		Name:            "Release",
+		HTMLURL:         "https://github.com/gravitational/example-repo/actions/runs/12345",
+		Requester:       "release-bot[bot]",
+		TriggeringActor: "some-human",
+		Organization:    "gravitational",
+		Repository:      "example-repo",
+		Status:          CheckStatus("waiting"),
+	}
+	if got != want {
+		t.Errorf("workflowRunInfoFromObj() = %+v, want %+v", got, want)
 	}
 }
