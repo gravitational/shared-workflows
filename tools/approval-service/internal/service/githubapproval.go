@@ -118,7 +118,7 @@ func (h *gitHubWorkflowApprover) autoApproveIfTrusted(ctx context.Context, runID
 		return false, fmt.Errorf("getting workflow run info: %w", err)
 	}
 
-	if !slices.Contains(h.autoApproveActors, runInfo.Requester) || !slices.Contains(h.autoApproveActors, runInfo.TriggeringActor) {
+	if !(slices.Contains(h.autoApproveActors, runInfo.Requester) && slices.Contains(h.autoApproveActors, runInfo.TriggeringActor)) {
 		return false, nil
 	}
 
