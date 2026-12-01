@@ -23,7 +23,7 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/google/go-github/v71/github"
+	"github.com/google/go-github/v84/github"
 	"github.com/gravitational/shared-workflows/libs/github/webhook"
 	"github.com/gravitational/shared-workflows/tools/approval-service/internal/config"
 )
