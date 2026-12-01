@@ -37,7 +37,7 @@ runs:
   steps:
     - name: Install env-kvstore from GitHub Release
       # Relative paths cannot be used here because the action is not guaranteed to be checked out in the same location as the repository using it.
-      uses: gravitational/shared-workflows/.github/actions/install-gh-release@41eefbdab5c67d8e0169730e999f73cd315a8cb5
+      uses: gravitational/shared-workflows/.github/actions/install-gh-release@e46e654d156fd0dc45b1efbaa496dd680ea609dc
       with:
         tool-name: env-kvstore
         tag-prefix: tools/env-kvstore/
