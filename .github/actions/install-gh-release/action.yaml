@@ -92,7 +92,7 @@ runs:
         DOWNLOAD_DIR="$(mktemp -d -t "${TOOL_NAME}"-XXXXXX)"
         ARCHIVE_PATH="${DOWNLOAD_DIR}/${FILE}"
 
-        curl -fsSL -o "${ARCHIVE_PATH}" "${URL}"
+        curl -fsSL --retry 5 --retry-all-errors -o "${ARCHIVE_PATH}" "${URL}"
         echo "Download complete: ${ARCHIVE_PATH}"
 
         # Helper to run sudo if available
