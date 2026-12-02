@@ -65,6 +65,9 @@ type GitHubSource struct {
 	Secret string `yaml:"secret,omitempty"`
 	// Authentication configuration for the GitHub REST API
 	Authentication GitHubAuthentication `yaml:"authentication,omitempty"`
+	// AutoApproveActors are GitHub logins whose workflow runs are approved without an Access Request.
+	// A run qualifies only if both its actor and triggering actor are listed.
+	AutoApproveActors []string `yaml:"auto_approve_actors,omitempty"`
 }
 
 // GitHubEnvironment configures the environment and the associated Teleport Role to request for that environment.

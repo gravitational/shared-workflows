@@ -37,6 +37,8 @@ type WorkflowRunInfo struct {
 	// Requester is the GitHub username of the user who triggered the workflow run.
 	// This can be useful for auditing or tracking purposes.
 	Requester string
+	// TriggeringActor is the GitHub username that triggered the latest attempt. It differs from Requester on re-runs.
+	TriggeringActor string
 	// Organization is the GitHub organization that owns the repository.
 	Organization string
 	// Repository is the name of the repository where the workflow run occurred.
@@ -145,14 +147,15 @@ func newWorkflowRunNotFoundError(message string) *WorkflowRunNotFoundError {
 // workflowRunInfoFromObj converts a [go_github.WorkflowRun] object to a [WorkflowRunInfo].
 func workflowRunInfoFromObj(githubObj *go_github.WorkflowRun) WorkflowRunInfo {
 	return WorkflowRunInfo{
-		WorkflowID:   githubObj.GetID(),
-		Name:         githubObj.GetName(),
-		HTMLURL:      githubObj.GetHTMLURL(),
-		Requester:    githubObj.GetActor().GetLogin(),
-		Organization: githubObj.GetRepository().GetOwner().GetLogin(),
-		Repository:   githubObj.GetRepository().GetName(),
-		Status:       CheckStatus(githubObj.GetStatus()),
-		Conclusion:   CheckConclusion(githubObj.GetConclusion()),
+		WorkflowID:      githubObj.GetID(),
+		Name:            githubObj.GetName(),
+		HTMLURL:         githubObj.GetHTMLURL(),
+		Requester:       githubObj.GetActor().GetLogin(),
+		TriggeringActor: githubObj.GetTriggeringActor().GetLogin(),
+		Organization:    githubObj.GetRepository().GetOwner().GetLogin(),
+		Repository:      githubObj.GetRepository().GetName(),
+		Status:          CheckStatus(githubObj.GetStatus()),
+		Conclusion:      CheckConclusion(githubObj.GetConclusion()),
 	}
 }
 
@@ -162,6 +165,8 @@ func (w WorkflowRunInfo) LogValue() slog.Value {
 		slog.String("organization", w.Organization),
 		slog.String("repository", w.Repository),
 		slog.Int64("workflow_id", w.WorkflowID),
+		slog.String("requester", w.Requester),
+		slog.String("triggering_actor", w.TriggeringActor),
 		slog.String("status", w.Status.String()),
 		slog.String("conclusion", w.Conclusion.String()),
 	)
