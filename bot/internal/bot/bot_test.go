@@ -556,6 +556,8 @@ func TestSkipFileForSizeCheck(t *testing.T) {
 		// TF schemas
 		"integrations/terraform/tfschema/types_terraform.go",
 		"integrations/terraform/tfschema/accesslist/v1/accesslist_terraform.go",
+		// cloud email template test data
+		"salescenter/email/templates/testdata/welcome.html",
 	}
 	for _, file := range generatedFilePaths {
 		assert.True(t, skipFileForSizeCheck(file), "file %q should be skipped for size check", file)
@@ -571,6 +573,7 @@ func TestSkipFileForSizeCheck(t *testing.T) {
 		"integrations/terraform/tfschema/accesslist/v1/custom_types.go",
 		"integrations/operator/apis/resources/v1/accesslist_types.go",
 		"docs/pages/identity-governance/access-lists/access-lists.mdx",
+		"salescenter/email/templates/welcome.html",
 	}
 
 	for _, file := range nonGeneratedFilePaths {

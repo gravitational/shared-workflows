@@ -288,6 +288,7 @@ func skipFileForSizeCheck(name string) bool {
 		strings.Contains(name, "vendor/") ||
 		strings.Contains(name, "integrations/operator/crdgen/testdata/") ||
 		strings.Contains(name, "/testdata/crds/") ||
+		strings.Contains(name, "salescenter/email/templates/testdata/") ||
 		strings.HasPrefix(name, "docs/pages/reference/infrastructure-as-code/terraform-provider/") ||
 		strings.HasPrefix(name, "docs/pages/reference/infrastructure-as-code/operator-resources/") ||
 		strings.HasPrefix(name, "docs/pages/includes/helm-reference/") ||
