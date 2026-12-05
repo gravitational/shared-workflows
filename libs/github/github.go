@@ -19,6 +19,7 @@ package github
 import (
 	"context"
 	"crypto/rsa"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -231,11 +232,15 @@ func (a *installationAuthTransport) createAccessToken(ctx context.Context) (*go_
 // Sometimes the error can be eaten by the underlying client library.
 // It seems that in some circumstances we can get an inconsistent body structure and the underlying client library won't parse it correctly.
 // If this is the case for a function, this is a workaround to just get the raw body as an error message.
-func errorFromBody(body io.ReadCloser) error {
+func errorFromBody(body io.ReadCloser) (err error) {
 	if body == nil {
 		return nil
 	}
-	defer func() { _ = body.Close() }()
+	defer func() {
+		if closeErr := body.Close(); closeErr != nil {
+			err = errors.Join(err, closeErr)
+		}
+	}()
 
 	data, err := io.ReadAll(body)
 	if err != nil {

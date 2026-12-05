@@ -140,12 +140,16 @@ func (e *Environment) RepoOwnerTeam() string {
 	return CoreTeam
 }
 
-func readEvent() (*Event, error) {
+func readEvent() (result *Event, err error) {
 	f, err := os.Open(os.Getenv(githubEventPath))
 	if err != nil {
 		return nil, trace.Wrap(err)
 	}
-	defer func() { _ = f.Close() }()
+	defer func() {
+		if closeErr := f.Close(); closeErr != nil {
+			err = trace.NewAggregate(err, closeErr)
+		}
+	}()
 
 	var event Event
 	if err := json.NewDecoder(f).Decode(&event); err != nil {

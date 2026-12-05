@@ -1,6 +1,7 @@
 package github
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -30,12 +31,16 @@ func newFakeClient(mux *http.ServeMux) (*Client, func()) {
 	}, closer
 }
 
-func respondWithJSONTestdata(w http.ResponseWriter, filename string) error {
+func respondWithJSONTestdata(w http.ResponseWriter, filename string) (err error) {
 	f, err := os.Open(filepath.Join("testdata", filename))
 	if err != nil {
 		return err
 	}
-	defer func() { _ = f.Close() }()
+	defer func() {
+		if closeErr := f.Close(); closeErr != nil {
+			err = errors.Join(err, closeErr)
+		}
+	}()
 
 	w.Header().Set("Content-Type", "application/json")
 	_, err = io.Copy(w, f)
