@@ -35,7 +35,7 @@ type DocsRedirect struct {
 // teleportClonePath is a relative path to a gravitational/teleport clone. It is
 // assumed that there is a file called docs/config.json at the root of the
 // directory that lists redirects in the redirects field.
-func (b *Bot) CheckDocsPathsForMissingRedirects(ctx context.Context, teleportClonePath string) error {
+func (b *Bot) CheckDocsPathsForMissingRedirects(ctx context.Context, teleportClonePath string) (err error) {
 	// The event is not a pull request, so don't check PR files.
 	if b.c.Environment.Number == 0 {
 		return nil
@@ -50,7 +50,11 @@ func (b *Bot) CheckDocsPathsForMissingRedirects(ctx context.Context, teleportClo
 	if err != nil {
 		return trace.BadParameter("unable to load Teleport documentation config at %v: %v", teleportClonePath, err)
 	}
-	defer f.Close()
+	defer func() {
+		if closeErr := f.Close(); closeErr != nil {
+			err = trace.NewAggregate(err, closeErr)
+		}
+	}()
 
 	var c DocsConfig
 	if err := json.NewDecoder(f).Decode(&c); err != nil {

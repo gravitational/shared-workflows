@@ -46,5 +46,5 @@ func Bytes(n int64) string {
 	if n < 0 {
 		n = 0
 	}
-	return humanize.IBytes(uint64(n))
+	return humanize.IBytes(uint64(n)) //nolint:gosec // G115: n is clamped to non-negative above
 }

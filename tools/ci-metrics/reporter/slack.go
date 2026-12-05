@@ -38,7 +38,7 @@ var (
 const TypeSlack = "slack"
 
 // SlackTokenEnv is the env variable for the bot token.
-const SlackTokenEnv = "SLACK_BOT_TOKEN"
+const SlackTokenEnv = "SLACK_BOT_TOKEN" //nolint:gosec // G101: env variable name, not a credential
 
 // SlackChannelEnv is the env variable for the channel to write to.
 const SlackChannelEnv = "SLACK_BOT_CHANNEL"
