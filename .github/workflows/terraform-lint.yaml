@@ -34,8 +34,28 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@a1502cd9e758c50496cc9ac5308c4843bcd56d36 # v3.0.0
+      # Install a pinned Terraform release and verify it against a checksum committed here, instead
+      # of hashicorp/setup-terraform, which installs the latest release without a checksum check.
+      # When bumping TERRAFORM_VERSION, review and update both checksums.
+      - name: Set up Terraform
+        env:
+          TERRAFORM_VERSION: "1.17.3"
+          TERRAFORM_SHA256_AMD64: c020da3e2b9e6ab1484119034bfe4233aa2b1669fc10e2455edded020ccd0510
+          TERRAFORM_SHA256_ARM64: f776c79bfd8ab9c2ddef36a2a2c27b8b44f9cd0ab56f7e6ce1e39e5884a985db
+        run: |
+          case "${RUNNER_ARCH}" in
+            X64) arch=amd64; sha256="${TERRAFORM_SHA256_AMD64}" ;;
+            ARM64) arch=arm64; sha256="${TERRAFORM_SHA256_ARM64}" ;;
+            *) echo "Unsupported runner architecture: ${RUNNER_ARCH}" >&2; exit 1 ;;
+          esac
+          archive="terraform_${TERRAFORM_VERSION}_linux_${arch}.zip"
+          cd "${RUNNER_TEMP}"
+          curl -fsSLO "https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/${archive}"
+          echo "${sha256}  ${archive}" | sha256sum -c --strict -
+          mkdir -p terraform-bin
+          unzip -q -o "${archive}" terraform -d terraform-bin
+          echo "${RUNNER_TEMP}/terraform-bin" >> "${GITHUB_PATH}"
+          "${RUNNER_TEMP}/terraform-bin/terraform" version
 
       - name: terraform fmt
         run: terraform fmt -no-color -check -diff -recursive
