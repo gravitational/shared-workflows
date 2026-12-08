@@ -32,7 +32,7 @@ jobs:
 
       steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       # Install a pinned Terraform release and verify it against a checksum committed here, instead
       # of hashicorp/setup-terraform, which installs the latest release without a checksum check.
@@ -91,7 +91,7 @@ jobs:
 
       steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Cache plugin dir
         uses: actions/cache@v4
