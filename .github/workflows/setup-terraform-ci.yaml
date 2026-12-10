@@ -1,0 +1,93 @@
+name: CI (setup-terraform)
+
+on:
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Test setup-terraform action
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+
+      - name: Check for affected paths
+        id: changes
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@de90cc6fb38fc0963ad72b210f1f284cd68cea36 # v3.0.2
+        with:
+          filters: |
+            setup_terraform:
+              - '.github/actions/setup-terraform/**'
+              - '.github/workflows/setup-terraform-ci.yaml'
+
+      - name: Lint install.sh
+        if: github.event_name == 'workflow_dispatch' || steps.changes.outputs.setup_terraform == 'true'
+        run: shellcheck .github/actions/setup-terraform/install.sh
+
+      - name: Validate checksums.sha256
+        if: github.event_name == 'workflow_dispatch' || steps.changes.outputs.setup_terraform == 'true'
+        run: |
+          set -euo pipefail
+          awk '
+            /^[[:space:]]*($|#)/ { next }
+            !/^[a-f0-9]{64}  terraform_[0-9]+\.[0-9]+\.[0-9]+_linux_(amd64|arm64)\.zip$/ {
+              printf "Invalid line %d: %s\n", NR, $0 > "/dev/stderr"
+              bad = 1
+            }
+            END { exit bad }
+          ' .github/actions/setup-terraform/checksums.sha256
+
+      - name: Install default Terraform version
+        if: github.event_name == 'workflow_dispatch' || steps.changes.outputs.setup_terraform == 'true'
+        uses: ./.github/actions/setup-terraform
+
+      - name: Verify default Terraform installation
+        if: github.event_name == 'workflow_dispatch' || steps.changes.outputs.setup_terraform == 'true'
+        run: |
+          set -euo pipefail
+          tf_path="$(command -v terraform)"
+          case "${tf_path}" in
+            "${RUNNER_TEMP}"/*) ;;
+            *)
+              echo "::error::terraform resolved to '${tf_path}', expected under ${RUNNER_TEMP}"
+              exit 1
+              ;;
+          esac
+          terraform version | grep -Fq "Terraform v1.17.3"
+
+      - name: Install explicit Terraform version (1.6.6)
+        if: github.event_name == 'workflow_dispatch' || steps.changes.outputs.setup_terraform == 'true'
+        uses: ./.github/actions/setup-terraform
+        with:
+          version: "1.6.6"
+
+      - name: Verify explicit Terraform installation
+        if: github.event_name == 'workflow_dispatch' || steps.changes.outputs.setup_terraform == 'true'
+        run: |
+          set -euo pipefail
+          terraform version | grep -Fq "Terraform v1.6.6"
+
+      - name: Reject unpinned Terraform version
+        id: unpinned
+        if: github.event_name == 'workflow_dispatch' || steps.changes.outputs.setup_terraform == 'true'
+        continue-on-error: true
+        uses: ./.github/actions/setup-terraform
+        with:
+          version: "0.0.0"
+
+      - name: Assert unpinned version failed
+        if: github.event_name == 'workflow_dispatch' || steps.changes.outputs.setup_terraform == 'true'
+        env:
+          UNPINNED_OUTCOME: ${{ steps.unpinned.outcome }}
+        run: |
+          if [[ "${UNPINNED_OUTCOME}" != "failure" ]]; then
+            echo "::error::Expected unpinned version 0.0.0 to fail, got outcome '${UNPINNED_OUTCOME}'"
+            exit 1
+          fi
