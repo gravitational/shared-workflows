@@ -245,16 +245,15 @@ func (r *Assignments) Get(e *env.Environment, changes env.Changes, files []githu
 	// https://github.com/gravitational/teleport/issues/10420
 
 	switch {
-	case changes.Docs && changes.Code:
-		log.Printf("Assign: Found docs and code changes.")
-		reviewers = append(reviewers, r.getDocsReviewers(e, files)...)
-		reviewers = append(reviewers, r.getCodeReviewers(e, files)...)
-	case !changes.Docs && changes.Code:
-		log.Printf("Assign: Found code changes.")
-		reviewers = append(reviewers, r.getCodeReviewers(e, files)...)
-	case changes.Docs && !changes.Code:
+	case changes.Code:
+		// Docs reviews are not requested when code changes, but their reviews
+		// still count. PRs that change code and docs are usually minor docs
+		// updates that a developer can verify.
+		log.Printf("Assign: Found code changes (docs changes: %v).", changes.Docs)
+		reviewers = append(reviewers, r.getCodeReviewers(e, files, false)...)
+	case changes.Docs:
 		log.Printf("Assign: Found docs changes.")
-		reviewers = append(reviewers, r.getDocsReviewers(e, files)...)
+		reviewers = append(reviewers, r.getCodeReviewers(e, files, true)...)
 	// Strange state, an empty commit? Return admin reviewers.
 	case !changes.Docs && !changes.Code:
 		log.Printf("Assign: Found no docs or code changes.")
@@ -343,7 +342,7 @@ func (r *Assignments) getDocsReviewers(e *env.Environment, files []github.PullRe
 	return reviewers
 }
 
-func (r *Assignments) getCodeReviewers(e *env.Environment, files []github.PullRequestFile) []string {
+func (r *Assignments) getCodeReviewers(e *env.Environment, files []github.PullRequestFile, docsOnly bool) []string {
 	reviewers := r.repoReviewers(e)
 
 	// Obtain full sets of reviewers.
@@ -358,26 +357,78 @@ func (r *Assignments) getCodeReviewers(e *env.Environment, files []github.PullRe
 	sort.Strings(setA)
 	sort.Strings(setB)
 
-	// See if there are preferred reviewers for the changeset.
-	preferredSetA := r.getPreferredReviewers(reviewers, setA, files)
-	preferredSetB := r.getPreferredReviewers(reviewers, setB, files)
-
-	// All preferred reviewers should be requested reviews. If there are none,
-	// pick from the overall set at random.
-	resultingSetA := preferredSetA
-	if len(resultingSetA) == 0 {
-		// Only include reviewers from setA whose preferredOnly field is false.
-		setA = filterPreferredOnly(reviewers, setA, false)
-		resultingSetA = append(resultingSetA, setA[r.c.Rand.Intn(len(setA))])
-	}
-	resultingSetB := preferredSetB
-	if len(resultingSetB) == 0 {
-		// Only include reviewers from setB whose preferredOnly field is false.
-		setB = filterPreferredOnly(reviewers, setB, false)
-		resultingSetB = append(resultingSetB, setB[r.c.Rand.Intn(len(setB))])
+	// Pick the preferred reviewer covering the most changed files, otherwise
+	// pick at random from reviewers whose preferredOnly field is false.
+	pick := func(set []string) string {
+		if preferred := rankByCoverage(reviewers, r.getPreferredReviewers(reviewers, set, files), files); len(preferred) > 0 {
+			return preferred[0]
+		}
+		set = filterPreferredOnly(reviewers, set, false)
+		return set[r.c.Rand.Intn(len(set))]
 	}
 
-	return append(resultingSetA, resultingSetB...)
+	a := pick(setA)
+	if docsOnly {
+		if d := r.pickDocsReviewer(e, a); d != "" {
+			return []string{a, d}
+		}
+		log.Println("Assign: No docs reviewers found, assigning a code reviewer instead.")
+	}
+	return []string{a, pick(setB)}
+}
+
+// pickDocsReviewer returns a random docs reviewer other than the author and
+// exclude, or an empty string if there are none.
+func (r *Assignments) pickDocsReviewer(e *env.Environment, exclude string) string {
+	docsA, docsB := getReviewerSets(e.Author, r.c.DocsReviewers, r.c.DocsReviewersOmit)
+	var docs []string
+	for _, d := range append(docsA, docsB...) {
+		if d != exclude {
+			docs = append(docs, d)
+		}
+	}
+	if len(docs) == 0 {
+		return ""
+	}
+	return docs[r.c.Rand.Intn(len(docs))]
+}
+
+// rankByCoverage sorts names by the number of files each reviewer is a
+// preferred reviewer for (descending), breaking ties by name.
+func rankByCoverage(reviewers map[string]Reviewer, names []string, files []github.PullRequestFile) []string {
+	coverage := make(map[string]int, len(names))
+	for _, name := range names {
+		coverage[name] = preferredCoverage(reviewers[name], files)
+	}
+	sort.SliceStable(names, func(i, j int) bool {
+		if coverage[names[i]] != coverage[names[j]] {
+			return coverage[names[i]] > coverage[names[j]]
+		}
+		return names[i] < names[j]
+	})
+	return names
+}
+
+// preferredCoverage returns the number of files the reviewer is a preferred
+// reviewer for, respecting exclusions.
+func preferredCoverage(reviewer Reviewer, files []github.PullRequestFile) int {
+	var n int
+	for _, file := range files {
+		matched, excluded := false, false
+		for _, p := range reviewer.PreferredReviewerFor {
+			switch {
+			case p == "":
+			case p[0] == '!':
+				excluded = excluded || strings.HasPrefix(file.Name, p[1:])
+			default:
+				matched = matched || strings.HasPrefix(file.Name, p)
+			}
+		}
+		if matched && !excluded {
+			n++
+		}
+	}
+	return n
 }
 
 // getPreferredReviewers returns a list of reviewers that would be preferrable

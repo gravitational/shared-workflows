@@ -1413,7 +1413,7 @@ func TestGetCodeReviewers(t *testing.T) {
 				{Name: "lib/alpn/proxy.go"},
 				{Name: "lib/srv/app.go"},
 			},
-			expected: []string{"1", "2", "4"},
+			expected: []string{"1", "4"},
 		},
 		{
 			description: "no preferred reviewers",
@@ -1430,7 +1430,7 @@ func TestGetCodeReviewers(t *testing.T) {
 				{Name: "lib/srv/app.go"},
 				{Name: "lib/srv/db/engine.go"},
 			},
-			expected: []string{"1", "4", "5"},
+			expected: []string{"1", "4"},
 		},
 		{
 			description: "admins",
@@ -1468,7 +1468,7 @@ func TestGetCodeReviewers(t *testing.T) {
 				Repository: env.CoreRepo,
 				Author:     test.author,
 			}
-			actual := assignments.getCodeReviewers(e, test.files)
+			actual := assignments.getCodeReviewers(e, test.files, false)
 			sort.Strings(actual)
 			require.ElementsMatch(t, test.expected, actual)
 		})
@@ -1546,3 +1546,102 @@ const reviewers = `
 	]
 }
 `
+
+func TestReviewerCount(t *testing.T) {
+	r, err := New(&Config{
+		Rand: &randStatic{},
+		CoreReviewers: map[string]Reviewer{
+			"a1":     {Owner: true, PreferredReviewerFor: []string{"a1/"}},
+			"a2":     {Owner: true, PreferredReviewerFor: []string{"a2/"}},
+			"a3":     {Owner: true, PreferredReviewerFor: []string{"a3/"}},
+			"b1":     {PreferredReviewerFor: []string{"b1/"}},
+			"b2":     {PreferredReviewerFor: []string{"b2/"}},
+			"b3":     {PreferredReviewerFor: []string{"b3/"}},
+			"author": {},
+		},
+		CloudReviewers:    map[string]Reviewer{},
+		CodeReviewersOmit: map[string]bool{},
+		DocsReviewers: map[string]Reviewer{
+			"d1": {Owner: true},
+			"d2": {Owner: true},
+			"d3": {},
+		},
+		DocsReviewersOmit: map[string]bool{},
+		Admins:            []string{"admin"},
+	})
+	require.NoError(t, err)
+	e := &env.Environment{Repository: env.CoreRepo, Author: "author"}
+	code := env.Changes{Code: true, ApproverCount: env.DefaultApproverCount}
+
+	files := func(names ...string) []github.PullRequestFile {
+		var out []github.PullRequestFile
+		for _, n := range names {
+			out = append(out, github.PullRequestFile{Name: n})
+		}
+		return out
+	}
+
+	t.Run("narrow PR with many preferred reviewers gets two", func(t *testing.T) {
+		// a2 covers two files so it is ranked above a1 and a3.
+		got := r.Get(e, code, files("a1/x.go", "a2/x.go", "a2/y.go", "a3/x.go", "b1/x.go", "b2/x.go", "b3/x.go"))
+		require.ElementsMatch(t, []string{"a2", "b1"}, got)
+	})
+
+	t.Run("broad PR still gets two", func(t *testing.T) {
+		got := r.Get(e, code, files(
+			"a1/x.go", "a2/x.go", "a2/y/z.go", "a3/x.go", "b1/x.go", "b2/x.go", "b3/x.go",
+			"c/x.go", "d/x.go", "e/x.go",
+		))
+		require.ElementsMatch(t, []string{"a2", "b1"}, got)
+	})
+
+	t.Run("docs and code changes only assign code reviewers", func(t *testing.T) {
+		got := r.Get(e, env.Changes{Code: true, Docs: true, ApproverCount: env.DefaultApproverCount},
+			files("a1/x.go", "docs/pages/x.mdx"))
+		require.ElementsMatch(t, []string{"a1", "b1"}, got)
+	})
+
+	docs := env.Changes{Docs: true, ApproverCount: env.DefaultApproverCount}
+	approveAll := func(names []string) []github.Review {
+		var reviews []github.Review
+		for _, n := range names {
+			reviews = append(reviews, github.Review{Author: n, State: Approved})
+		}
+		return reviews
+	}
+
+	t.Run("docs only assigns preferred owner and a docs reviewer", func(t *testing.T) {
+		f := files("a1/x.mdx")
+		got := r.Get(e, docs, f)
+		require.Len(t, got, 2)
+		require.Equal(t, "a1", got[0])
+		require.Contains(t, []string{"d1", "d2", "d3"}, got[1])
+		require.NoError(t, r.CheckInternal(e, approveAll(got), docs, f))
+	})
+
+	t.Run("docs only without preferred reviewers assigns an owner and a docs reviewer", func(t *testing.T) {
+		f := files("docs/x.mdx")
+		got := r.Get(e, docs, f)
+		require.Len(t, got, 2)
+		require.Contains(t, []string{"a1", "a2", "a3"}, got[0])
+		require.Contains(t, []string{"d1", "d2", "d3"}, got[1])
+		require.NoError(t, r.CheckInternal(e, approveAll(got), docs, f))
+	})
+
+	t.Run("docs only without docs reviewers assigns code reviewers", func(t *testing.T) {
+		noDocs, err := New(&Config{
+			Rand:              &randStatic{},
+			CoreReviewers:     map[string]Reviewer{"owner": {Owner: true}, "peer": {}, "author": {}},
+			CloudReviewers:    map[string]Reviewer{},
+			CodeReviewersOmit: map[string]bool{},
+			DocsReviewers:     map[string]Reviewer{},
+			DocsReviewersOmit: map[string]bool{},
+			Admins:            []string{"admin"},
+		})
+		require.NoError(t, err)
+		f := files("docs/x.mdx")
+		got := noDocs.Get(e, docs, f)
+		require.Equal(t, []string{"owner", "peer"}, got)
+		require.NoError(t, noDocs.CheckInternal(e, approveAll(got), docs, f))
+	})
+}
